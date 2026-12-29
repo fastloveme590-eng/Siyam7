@@ -1,0 +1,13 @@
+[Unit]
+Description=Siyam7 virtual audio sinks and Xvfb displays
+After=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+KillMode=process
+Environment=HOME=/root
+ExecStart=/bin/bash /root/Siyam7/deploy/init_media.sh
+
+[Install]
+WantedBy=multi-user.target

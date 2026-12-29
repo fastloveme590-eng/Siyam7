@@ -1,0 +1,9 @@
+[Unit]
+Description=Run Siyam7 Auto-Heal every 60s
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=60s
+
+[Install]
+WantedBy=timers.target

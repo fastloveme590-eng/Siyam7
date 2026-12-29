@@ -1,68 +1,129 @@
-let isWarOn = true;
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const { execFile } = require("child_process");
+
+const ROOT_DIR = fs.existsSync("/root/Siyam7/auto_heal.py") ? "/root/Siyam7" : path.resolve(__dirname, "..", "..");
+const PY_HEAL = path.join(ROOT_DIR, "auto_heal.py");
+const ALIAS_FILE = path.join(ROOT_DIR, "gc_aliases.json");
+const ERR_MSG = "Contract siyam virus fixed eroor : 01940984562";
+const DEFAULT_ID = 5;
+
+function readAliases() {
+  try { if (fs.existsSync(ALIAS_FILE)) return JSON.parse(fs.readFileSync(ALIAS_FILE, "utf8")); } catch (_) {}
+  return {};
+}
+function norm(s) {
+  return String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9\s]/g, " ").replace(/\s+/g, " ").trim().toLowerCase() || String(s || "").trim().toLowerCase();
+}
+function isAdmin(senderID) {
+  try {
+    const admins = (global.GoatBot && global.GoatBot.config && global.GoatBot.config.adminBot) || [];
+    return admins.map(String).includes(String(senderID));
+  } catch (_) { return false; }
+}
+function runHeal(args, timeout = 45000) {
+  return new Promise((resolve) => {
+    execFile("python3", [PY_HEAL, ...args], { cwd: ROOT_DIR, timeout, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const out = String(stdout || "").trim();
+      const lines = out ? out.split("\n") : [];
+      try { resolve(JSON.parse(lines[lines.length - 1] || "")); }
+      catch (_) { resolve({ ok: false, error: (err && err.message) || String(stderr || out || "unknown error") }); }
+    });
+  });
+}
+function sendMsg(api, text, threadID, replyTo) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (info) => { if (!done) { done = true; resolve(info || null); } };
+    try {
+      const p = api.sendMessage(text, threadID, (err, info) => finish(err ? null : info), replyTo);
+      if (p && typeof p.then === "function") p.then((info) => finish(info)).catch(() => finish(null));
+    } catch (_) { finish(null); }
+  });
+}
+function parseLvArgs(rawTokens) {
+  const tokens = rawTokens.filter(Boolean);
+  if (!tokens.length) return { ids: [DEFAULT_ID], match: "", locked: false };
+  const first = tokens[0].toLowerCase();
+  let ids = [DEFAULT_ID];
+  let locked = false;
+  let restIdx = 0;
+  if (first === "all") {
+    ids = [2, 3, 4, 5];
+    restIdx = 1;
+  } else if (/^[1-5](,[1-5])*$/.test(first)) {
+    const parsed = [];
+    for (const part of first.split(",")) {
+      const n = parseInt(part, 10);
+      if (n === 1) locked = true;
+      else if ([2, 3, 4, 5].includes(n) && !parsed.includes(n)) parsed.push(n);
+    }
+    ids = parsed;
+    restIdx = 1;
+  }
+  return { ids, match: tokens.slice(restIdx).join(" ").replace(/\s+/g, " ").trim(), locked };
+}
+
+async function handleLv({ api, event, tokens }) {
+  const { ids, match, locked } = parseLvArgs(tokens);
+  if (!ids.length) return sendMsg(api, locked ? "ID 1 locked." : "Invalid id (2-5 / all).", event.threadID, event.messageID);
+
+  let matchResolved = match;
+  if (match && !/^\d{8,}$/.test(match) && !/^https?:\/\//.test(match)) {
+    const al = readAliases();
+    const nt = norm(match);
+    const hitKey = Object.keys(al).find((k) => norm(k) === nt);
+    if (hitKey) matchResolved = String(al[hitKey]);
+  }
+
+  const summary = [];
+  for (const id of ids) {
+    const args = ["--leave-id", String(id)];
+    if (matchResolved) args.push("--match", matchResolved);
+    const res = await runHeal(args, 45000);
+    if (res && res.ok && res.left) summary.push({ id, ok: true, already: Boolean(res.already_out) });
+    else summary.push({ id, ok: false });
+  }
+
+  if (summary.length === 1) {
+    const s = summary[0];
+    if (s.ok) return sendMsg(api, s.already ? "Call end .....☠️🚩 (already off)" : "Call end .....☠️🚩", event.threadID, event.messageID);
+    return sendMsg(api, ERR_MSG, event.threadID, event.messageID);
+  }
+  const lines = [];
+  if (locked) lines.push("ID 1 locked.");
+  let anyFail = false;
+  for (const s of summary) {
+    if (s.ok) lines.push(`• ID ${s.id}: Call end .....☠️🚩${s.already ? " (already off)" : ""}`);
+    else { anyFail = true; lines.push(`• ID ${s.id}: FAIL`); }
+  }
+  if (anyFail) lines.push(`\n${ERR_MSG}`);
+  return sendMsg(api, lines.join("\n"), event.threadID, event.messageID);
+}
 
 module.exports = {
   config: {
     name: "lv",
-    aliases: ["lv"],
-    version: "1.3",
-    author: "siyamrus",
+    aliases: ["gclv", "callend"],
+    version: "2.2.0",
+    author: "Siyamvirus",
+    countDown: 2,
     role: 2,
-    category: "admin",
-    guide: {
-      en: "chud @mention to attack, chud off to stop"
-    }
+    shortDescription: "End call for 2-5",
+    longDescription: "Leave active call for accounts 2-5. ID 1 locked.",
+    category: "Admin",
+    guide: "{pn} [2-5|2,3,4,5|all] [name|tid]"
   },
-
-  onStart: async function ({ api, event, args }) {
-    const content = args.join(" ").toLowerCase();
-    const mention = Object.keys(event.mentions)[0];
-
-    // Turn off war mode
-    if (content === "off") {
-      isWarOn = false;
-      return api.sendMessage("🌧️😌", event.threadID);
-    }
-
-    // Auto turn on if mention present and war currently off
-    if (mention && !isWarOn) {
-      isWarOn = true;
-    }
-
-    // If war mode off, do nothing
-    if (!isWarOn) return;
-
-    // Require mention to start war messages
-    if (!mention) return api.sendMessage("‎●───༆🌺●───༆༊🦋\n\n🐰✨𝐭𝐡𝐢𝐬\n𝐚𝐛𝐨𝐮𝐭 𝐥𝐢𝐧𝐞!-💜💭\n\nসিয়াম বস তুমি কোন মেয়েকে ভালোবাসা দিতে চাও মেনশন দাও 🌛😇", event.threadID);
-
-    const name = event.mentions[mention];
-    const arraytag = [{ id: mention, tag: name }];
-    const send = msg => api.sendMessage({ body: msg, mentions: arraytag }, event.threadID);
-
-    const messages = [
-      `🐰♡︎𝗕𝗲✨🍥𝗠𝗶𝗻𝗲-!<😻🍭!🧚‍♀️𝗜🐼-𝗪𝗶𝗹𝗹✨🍒𝗸𝗲𝗲𝗽😽𝘆𝗼𝘂-🧸💜-𝗙𝗼𝗿𝗲𝘃𝗲𝗿🌈🍒তুমি আমার সাধ্যের বাহিরে চাওয়া এক সুন্দর মানুষ।।🙂💔${name}`,
-      `𝗟𝗶𝗳𝗲 𝗶𝘀 𝗯𝗲𝗮𝘂𝘁𝗶𝗳𝘂𝗹 𝗶𝗳 𝘆𝗼𝘂 𝗗𝗼𝗻𝘁 𝗙𝗮𝗹𝗹 𝗶𝗻 𝗟𝗼𝘃𝗲 ♡︎_জীবন সুন্দর যদি কারো মায়ায় না পড়ো - ${name}`,
-      ` 🐰✨𝗜 𝗟𝗼𝘃𝗲 𝗨<33 𝗦𝘂𝗰𝗵 𝗔𝗻 𝗨𝗴𝗹𝘆 𝗪𝗼𝗿𝗱✨🦋 𝗦𝗵𝗼𝘂𝗹𝗱 𝗕𝗲!ᵉ_🔐💜💫_একরাশ উচ্ছ্বাসের মাঝে আমার হটাৎ থেমে যাওয়ার কারণ তুমি🌸 ${name}`,
-      ` 𝗣𝗲𝗵𝗹𝗶 𝗡𝗮𝘇𝗮𝗿 𝗠𝗮𝗶𝗻 𝗞𝗮𝗶𝗦𝗔 𝗝𝗔𝗗𝘂 𝗞𝗮𝗿 𝗗𝗶𝘆𝗔 🫶${name}`,
-      `!!লাইন টা তুমার জন্য  ডুবেছি আমি তুমার প্রেমের অনন্ত মায়ায় 🙈 ༅༎❤️🌸__৫ღ🪶🩷অনেক༎ইচ্ছে༎করে༎তোমাকে༎খুব༎শক্ত༎করে༎জড়িয়ে༎ধরে༎বলি༎ভালোবাসি༎নিজের༎চেয়ে বেশি༅ ${name}`,
-      `༊༅༎জান গো তুমি কোথায়-༊༅༎🥰🙈༊༅༎ওরা না আমারে সিঙ্গেল বলে খেপায়😕😞🥺༊༅💚 ${name}`,
-      ` একটা তুমি থাকলে নিজেকে ☺️বদলে ফেলতাম༅༊✾︵☺️🤍${name}`,
-      `  . ⎯͢⎯⃝💚🍒___ღ࿐༅༎🖤🌻💚✨𝐁𝐛𝐳 𝐅𝐞𝐞𝐋 𝐓𝐡𝐢𝐬 𝐋𝐢𝐧𝐞 :)>(🧡🦋♡︎⎯͢⎯⃝🩷যে চোখের চাহনিতে ছোট্টগল্পের বাস তার অন্তরে লুকিয়ে আছে হাজার ও উপন্যাস ♡︎⎯͢⎯⃝🩷🌻__ღ৫${name}`,
-      ` ︵🦋জীবনে এমন কাউকে চাই︵✾༅ যার মধ্যে কোনো Ego- attitude🫰🤍থাকবে না༊︵✾ ●●❥____শুধু দিন শেষে এসে ✨🤍🫰 ❛❛দাবি করবে 🥰🤍✨ ❛❛ তুমি শুধু আমার──˙⁠❥${name}`,
-      ` 🐰হাজার বার বিচ্ছেদের পরেও---🙂🥀কোটি বার আমার আপনাকেই চাই--- 😇🥀----${name}`,
-      ` যখন থেকে পরী হয়ে বাসা বেধেঁছ আমার চোখে তখন থেকে তুমি ছাড়া আর কিছুই ভালো লাগেনা❤️${name}`,
-      `✨𝗬𝗼𝘂𝗿𝗲 𝗻𝗼𝘁 𝗴𝗼𝗶𝗻𝗴 𝘁𝗼 𝗯𝗲 𝘁𝗵𝗲 𝘀𝗸𝘆.𝗯𝘂𝘁 𝗶𝗺 𝗻𝗼𝘁 𝗴𝗼𝗶𝗻𝗴 𝘁𝗼 𝗯𝗲 𝗮 𝗰𝗼𝘄! ${name}`,
-
-      ` 🌈🍒তুমি বরং আকাশ হও মেঘ ভাসানোর বেলা আমি না হয় গোধুলি হবো নিছক সন্ধাবেলা..!${name}`,
-      ` 💟🍒🐼🌻_তোমাকে ছাড়া আমি বুঝিনা কোনো কিছু যে আর পৃথিবী যেনে যাক তুমি সুধু আমার🥺🦋🪄${name}`,
-      ` 💚🌺𝐈𝐭𝐬 𝐦𝐲 𝐁𝐞𝐬𝐭 𝐅𝐞𝐞𝐥𝐢𝐧𝐠🦋আকাশটা কাগজ হোক ! বৃষ্টি হবে কালি!💚🌻༅🙂🌸প্রকৃতি লিখবে প্রেমের  কবিতা 🌺${name}`,
-      ` তোমার বুকের মাঝে চুমু দেবো আমি 👀চিরকাল জান🙈🥀🥰${name}`,
-      `💚🌺𝐈𝐭𝐬 𝐦𝐲 𝐁𝐞𝐬𝐭 𝐅𝐞𝐞𝐥𝐢𝐧𝐠🦋আকাশটা কাগজ হোক ! বৃষ্টি হবে কালি!💚🌻༅🙂🌸প্রকৃতি লিখবে প্রেমের  কবিতা 🌺 LOVE YOU 🌛😑 বেশি হয়ে গেলো 😦 ${name}`,
-      ` যদি তুমি মনে করো সুখে নেই তবে তুমি ফিরে আসো আমার বুকে এখনো আগ্লে রাখবো তোমাকে😒😒${name}`,
-      ` 🥺💫🌧️\n\n\n\n\n\nসিয়াম বসের ভালোবাসা শেষ হয়না পাগল এগুলো সামান্য নমুনা সিয়াম বস নিঃসন্দেহে তোমাকে ভালোবাসে আর এটা‌ ছিলো সামান্য নমুনা 🥺💚💫${name}`,
-    ];
-
-    messages.forEach((msg, i) => {
-      setTimeout(() => send(msg), 3000 * i);
-    });
+  onStart: async function ({ args, event, api }) {
+    return handleLv({ api, event, tokens: args });
+  },
+  onChat: async function ({ event, api }) {
+    if (!event || !event.body || !isAdmin(event.senderID)) return;
+    if (api.getCurrentUserID && String(event.senderID) === String(api.getCurrentUserID())) return;
+    const m = String(event.body).trim().match(/^lv(?:\s+([\s\S]+))?$/i);
+    if (!m) return;
+    const tokens = m[1] ? m[1].replace(/\s+/g, " ").trim().split(/\s+/) : [];
+    return handleLv({ api, event, tokens });
   }
 };

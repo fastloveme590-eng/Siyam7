@@ -1,0 +1,9 @@
+[Unit]
+Description=Run RAM Guard every 20min
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=20min
+
+[Install]
+WantedBy=timers.target
