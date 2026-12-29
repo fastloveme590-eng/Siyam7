@@ -3,7 +3,7 @@
 import argparse, fcntl, json, os, re, signal, subprocess, sys, time, unicodedata
 from pathlib import Path
 
-BASE = Path("/root/Siyam7")
+BASE = Path(__file__).resolve().parent
 CFG_FILE = BASE / "autoheal_config.json"
 STATE_FILE = BASE / "autoheal_runtime.json"
 ALIAS_FILE = BASE / "gc_aliases.json"

@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
 
-const ROOT_DIR = fs.existsSync("/root/Siyam7/auto_heal.py") ? "/root/Siyam7" : path.resolve(__dirname, "..", "..");
+const ROOT_DIR = fs.existsSync(require("path").join(__dirname, "..", "..", "auto_heal.py")) ? require("path").resolve(__dirname, "..", "..") : path.resolve(__dirname, "..", "..");
 const CFG_FILE = path.join(ROOT_DIR, "autoheal_config.json");
 const PY_HEAL = path.join(ROOT_DIR, "auto_heal.py");
 
