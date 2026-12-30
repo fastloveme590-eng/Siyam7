@@ -13,7 +13,7 @@ def bot_lock_path(bid: int) -> Path:
     return Path(f"/tmp/siyam7_auto_heal_bot_{int(bid)}.lock")
 LOG_FILE = Path("/var/log/auto_heal.log")
 ROLL_SH = str(BASE / "deploy" / "siyam_roll.sh")
-HARD_LOCKED_IDS = {1}
+HARD_LOCKED_IDS = set()
 
 def _read_profile(script_path: Path, fallback: str) -> str:
     try:
@@ -40,6 +40,16 @@ BOTS = {
         "log_file": f"/tmp/siyam7_roll_{i}.log",
     }
     for i in (2, 3, 4, 5)
+}
+BOTS[1] = {
+    "script": str(BASE / "messenger_call_audio.py"),
+    "profile": _read_profile(BASE / "messenger_call_audio.py", "messenger_browser_profile"),
+    "display": ":99",
+    "cmd_file": "/tmp/siyam_browser_cmd.json",
+    "res_file": "/tmp/siyam_browser_res.json",
+    "hb_file": "/tmp/siyam_hb_1.json",
+    "url_file": str(BASE / "autoheal_url_1.json"),
+    "log_file": "/tmp/siyam_roll_1.log",
 }
 
 def _norm(s: str) -> str:
@@ -663,7 +673,7 @@ def run_tick():
     candidates = []
 
     for bid in cfg["allowed_ids"]:
-        if bid in HARD_LOCKED_IDS or bid not in BOTS:
+        if bid in HARD_LOCKED_IDS or bid in cfg["protected_ids"] or bid not in BOTS:
             continue
         m = measure_bot(bid, sample_sec=2.0)
         if not m["running"]:
